@@ -1,19 +1,32 @@
-# EasySub SRT 本地检查器
+# EasySub SRT Checker
 
-面向字幕交付前的批量结构检查。打开 [在线检查器](https://easysubtitle.github.io/easysub-srt-check/)，选择或拖入多个 `.srt` 文件；也可以先点「试用演示样例」。离线使用时，下载本仓库并在浏览器里打开 `index.html`。
+[English](README.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md)
 
-- 不需要服务器、依赖安装、登录或联网，也不修改原文件。文件读入浏览器内存；不上传、不设追踪、不持久化。
-- 每批最多 100 个文件，单个文件最多 20 MiB。每份文件显示编码、条目数和带行号的问题。
-- 检查时间码格式、分钟/秒范围、逆序或零时长、时间码重叠、空正文，并提示字幕顺序和常见格式兼容问题。结束与下一条开始恰好相同不算重叠。
-- 自动处理 UTF-8、带 BOM 的 UTF-16，并尝试识别无 BOM 的 UTF-16。可手动指定 GB18030、Big5、Shift_JIS 或 Windows-1252；混合编码文件可按编码分批重查。能解码不保证编码选择正确。
-- 不检查字幕译文、画面或音频同步。人为设计的重叠需要人工判定。每份文件保留最多 150 条详细问题，计数仍包括未展开的问题。
+Check multiple SRT subtitle files before delivery. The checker runs entirely in your browser, with no sign-in, uploads, or changes to the original files.
 
-## 本地测试
+## Quick start
 
-使用 Node.js 22 或更新版本，在仓库目录运行 `node --test srt-check.test.cjs`。浏览器里点击演示按钮，预期显示 3 个文件，1 个通过、3 个错误、1 条提醒。
+1. Open the [online checker](https://easysubtitle.github.io/easysub-srt-check/).
+2. Select or drag in up to 100 `.srt` files, up to 20 MiB each.
+3. Review each file's encoding, cue count, and issues with line numbers.
 
-这是独立的检查器，不包含 EasySub 在线平台源码，也不是完整的在线产品。需要手动编辑字幕可前往 [EasySub 字幕编辑器](https://easyssub.com/tools/subtitle-editor/)。
+The interface is currently in Simplified Chinese. Click **试用演示样例** to try the sample files. To work offline, download this repository and open `index.html` in your browser. No installation is required.
 
-## 许可证
+## What it checks
 
-本仓库尚未附加开源许可证。
+- Malformed timecodes, invalid minute or second values, and cues that end at or before their start time.
+- Overlapping cues. A cue that starts exactly when the previous one ends does not count as an overlap.
+- Empty subtitle text, cue order, and common formatting issues.
+- UTF-8 and UTF-16 encoding. The checker detects UTF-16 with a byte order mark (BOM) and attempts to recognize it without one. If you know the file's legacy encoding, select GB18030, Big5, Shift_JIS, or Windows-1252 and recheck it. For mixed encodings, check one group at a time.
+
+The checker reports structural problems. It does not edit subtitles, assess translations, or check synchronization against the audio or video. Each file shows up to 150 issue details, while the totals include every issue found.
+
+## Tests
+
+Run `node --test srt-check.test.cjs` in the repository with Node.js 22 or newer. The browser demo should report three files, one file with no issues, three errors, and one warning.
+
+This repository contains the standalone checker. For manual subtitle editing, see the [EasySub Subtitle Editor](https://easyssub.com/tools/subtitle-editor/).
+
+## License
+
+This repository has no open-source license.
