@@ -5,13 +5,17 @@
   const stamp = /^(\d{2,}):(\d{2}):(\d{2})([,.])(\d{3})$/;
 
   function decode(bytes, encoding = 'auto') {
-    let label = 'utf-8', display = 'UTF-8', offset = 0;
+    let label = 'utf-8', display = 'UTF-8', offset = 0, encodingQualifier;
     const has = (...prefix) => prefix.every((value, i) => bytes[i] === value);
-    if (has(0, 0, 254, 255) || has(255, 254, 0, 0)) return { error: '检测到 UTF-32；请先转换为 UTF-8。' };
+    if (has(0, 0, 254, 255) || has(255, 254, 0, 0)) return { error: '检测到 UTF-32；请先转换为 UTF-8。', messageKey: 'utf32' };
     if (has(239, 187, 191)) { display = 'UTF-8 BOM'; offset = 3; }
     else if (has(255, 254)) { label = 'utf-16le'; display = 'UTF-16 LE BOM'; offset = 2; }
     else if (has(254, 255)) { label = 'utf-16be'; display = 'UTF-16 BE BOM'; offset = 2; }
-    else if (Object.hasOwn(legacy, encoding)) { label = encoding; display = legacy[encoding] + '（手动指定）'; }
+    else if (Object.hasOwn(legacy, encoding)) {
+      label = encoding;
+      encodingQualifier = { key: 'manualEncoding', name: legacy[encoding] };
+      display = legacy[encoding] + '（手动指定）';
+    }
     else {
       // The header contains ASCII digits and punctuation even in multilingual files.
       let even = 0, odd = 0;
@@ -21,17 +25,22 @@
       }
       if (Math.max(even, odd) >= 8 && Math.max(even, odd) > 4 * Math.min(even, odd)) {
         label = odd > even ? 'utf-16le' : 'utf-16be';
-        display = (odd > even ? 'UTF-16 LE' : 'UTF-16 BE') + '（无 BOM，推测）';
+        encodingQualifier = { key: 'guessedEncoding', name: odd > even ? 'UTF-16 LE' : 'UTF-16 BE' };
+        display = encodingQualifier.name + '（无 BOM，推测）';
       }
     }
     try {
       const text = new TextDecoder(label, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(offset));
-      if (text.includes('\0')) return { error: '解码后含 NUL 字符；可能是编码不匹配或文件损坏。' };
-      return { text, encoding: display };
+      if (text.includes('\0')) return { error: '解码后含 NUL 字符；可能是编码不匹配或文件损坏。', messageKey: 'nul' };
+      return { text, encoding: display, ...(encodingQualifier && { encodingQualifier }) };
     } catch {
-      return { error: label === 'utf-8' && !offset
-        ? '不是有效的 UTF-8，无法可靠识别原编码。请指定原编码重试，或转为 UTF-8。'
-        : '无法按 ' + display + ' 解码；请核对原始编码。' };
+      if (label === 'utf-8' && !offset) return {
+        error: '不是有效的 UTF-8，无法可靠识别原编码。请指定原编码重试，或转为 UTF-8。', messageKey: 'invalidUtf8'
+      };
+      return {
+        error: '无法按 ' + display + ' 解码；请核对原始编码。', messageKey: 'decodeFailure',
+        values: { encoding: encodingQualifier?.name ?? display }
+      };
     }
   }
 
@@ -50,9 +59,9 @@
     const issues = [], intervals = [];
     const lines = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').split('\n');
     let cues = 0, errors = 0, warnings = 0, suppressed = 0, previousStart = -1;
-    const add = (severity, code, line, message) => {
+    const add = (severity, code, line, message, messageKey = code, values) => {
       if (severity === 'error') errors++; else warnings++;
-      if (issues.length < 150) issues.push({ severity, code, line, message }); else suppressed++;
+      if (issues.length < 150) issues.push({ severity, code, line, message, messageKey, ...(values && { values }) }); else suppressed++;
     };
     if (text.includes('\uFFFD')) add('warning', 'replacement-character', 0, '含替代字符 �；可能在早期处理过程中已有字符丢失。');
     let i = 0;
@@ -77,7 +86,9 @@
         if (parts[3].trim() && !/^(?:\s+(?:X1|X2|Y1|Y2):\d+)+\s*$/.test(parts[3]))
           add('warning', 'timing-suffix', row + 1, '时间码后有非标准附加内容。');
         if (end.ms <= start.ms) {
-          add('error', 'nonpositive-duration', row + 1, end.ms === start.ms ? '字幕持续时间为零。' : '结束时间早于开始时间。');
+          const zero = end.ms === start.ms;
+          add('error', 'nonpositive-duration', row + 1, zero ? '字幕持续时间为零。' : '结束时间早于开始时间。',
+            zero ? 'zeroDuration' : 'reversedDuration');
         } else {
           if (start.ms < previousStart) add('warning', 'out-of-order', row + 1, '开始时间早于上一条有效字幕。');
           previousStart = start.ms;
@@ -102,7 +113,8 @@
     for (const current of intervals) {
       if (furthest && current.start < furthest.end) {
         const ms = Math.min(current.end, furthest.end) - current.start;
-        add('warning', 'overlap', current.line, '与第 ' + furthest.line + ' 行的字幕重叠 ' + ms + ' ms；请核对是否有意叠放。');
+        add('warning', 'overlap', current.line, '与第 ' + furthest.line + ' 行的字幕重叠 ' + ms + ' ms；请核对是否有意叠放。',
+          'overlap', { otherLine: furthest.line, ms });
       }
       if (!furthest || current.end > furthest.end) furthest = current;
     }
@@ -111,10 +123,16 @@
   }
 
   function inspectBytes(bytes, encoding = 'auto') {
-    const decoded = bytes.length > maxBytes ? { error: '文件超过 20 MiB；请拆分后重试。' } : decode(bytes, encoding);
-    if (decoded.error) return { encoding: '无法确认', cues: 0, errors: 1, warnings: 0, suppressed: 0,
-      issues: [{ severity: 'error', code: 'encoding', line: 0, message: decoded.error }] };
-    return { encoding: decoded.encoding, ...inspect(decoded.text) };
+    const decoded = bytes.length > maxBytes
+      ? { error: '文件超过 20 MiB；请拆分后重试。', messageKey: 'tooLarge' }
+      : decode(bytes, encoding);
+    if (decoded.error) return {
+      encoding: '无法确认', encodingQualifier: { key: 'unknownEncoding' }, cues: 0, errors: 1, warnings: 0, suppressed: 0,
+      issues: [{ severity: 'error', code: 'encoding', line: 0, message: decoded.error,
+        messageKey: decoded.messageKey, ...(decoded.values && { values: decoded.values }) }]
+    };
+    return { encoding: decoded.encoding, ...(decoded.encodingQualifier && { encodingQualifier: decoded.encodingQualifier }),
+      ...inspect(decoded.text) };
   }
   const api = { decode, inspect, inspectBytes, maxBytes };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
