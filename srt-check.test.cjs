@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { inspect, inspectBytes, decode, maxBytes } = require('./srt-check');
+const { SrtLocale, srtText } = require('./i18n');
 const cue = (n, a, b, text = 'Hello') => n + '\n' + a + ' --> ' + b + '\n' + text + '\n';
 const one = cue(1, '00:00:00,000', '00:00:02,000', '日本語 · 简体中文');
 const codes = report => report.issues.map(x => x.code);
@@ -84,4 +85,33 @@ test('preserves both total issue count and detail cap', () => {
 });
 test('per-file size limit applies before decode', () => {
   assert.deepEqual(codes(inspectBytes(new Uint8Array(maxBytes + 1))), ['encoding']);
+});
+
+test('all four languages cover the same UI and diagnostic templates', () => {
+  assert.deepEqual(Object.keys(SrtLocale), ['en', 'zh-CN', 'ja', 'ko']);
+  const placeholders = template => (template.match(/\{\w+\}/g) ?? []).sort();
+  for (const messages of Object.values(SrtLocale)) {
+    assert.deepEqual(Object.keys(messages).sort(), Object.keys(SrtLocale.en).sort());
+    for (const [key, reference] of Object.entries(SrtLocale.en)) {
+      assert.deepEqual(placeholders(messages[key]), placeholders(reference), key);
+    }
+  }
+  assert.equal(srtText('unsupported', 'heading'), 'SRT Checker');
+});
+
+test('translates retained issue data without changing issue codes or counts', () => {
+  const report = inspect(cue(1, '00:00:00,000', '00:00:04,000') + '\n' +
+    cue(2, '00:00:01,000', '00:00:02,000') + '\n' +
+    cue(3, '00:00:08,000', '00:00:07,000'));
+  const overlap = report.issues.find(issue => issue.code === 'overlap');
+  assert.deepEqual(overlap.values, { otherLine: 2, ms: 1000 });
+  const reversed = report.issues.find(issue => issue.code === 'nonpositive-duration');
+  assert.equal(reversed.messageKey, 'reversedDuration');
+  const invalidEncoding = inspectBytes(Uint8Array.of(0xff, 0x81));
+  assert.equal(invalidEncoding.issues[0].messageKey, 'invalidUtf8');
+  assert.equal(invalidEncoding.encodingQualifier.key, 'unknownEncoding');
+  for (const language of Object.keys(SrtLocale)) {
+    assert.match(srtText(language, overlap.messageKey, overlap.values), /1000 ms/);
+    assert.notEqual(srtText(language, invalidEncoding.issues[0].messageKey), 'invalidUtf8');
+  }
 });
