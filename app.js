@@ -2,63 +2,117 @@
 const get = id => document.getElementById(id);
 const drop = get('drop'), fileInput = get('files'), encoding = get('encoding');
 const recheck = get('recheck'), sample = get('sample'), status = get('status'), results = get('results');
-let files = [], skipped = 0, excluded = 0, revision = 0;
+const languageSelect = get('language');
+const translatedNodes = document.querySelectorAll('[data-i18n]');
+const url = new URL(location.href);
+let language = url.searchParams.get('lang');
+if (!Object.hasOwn(SrtLocale, language)) language = 'en';
+const text = (key, values) => srtText(language, key, values);
 
-function render(name, report) {
+let files = [], skipped = 0, excluded = 0, revision = 0;
+let reports = [], statusKey = 'waiting', statusValues = {};
+
+function showStatus() {
+  const omitted = statusKey === 'noFiles' || statusKey === 'complete'
+    ? (skipped ? text('skipped', { count: skipped }) : '') +
+      (excluded ? text('excluded', { count: excluded }) : '')
+    : '';
+  status.textContent = text(statusKey, statusValues) + omitted;
+}
+
+function setStatus(key, values = {}) {
+  statusKey = key;
+  statusValues = values;
+  showStatus();
+}
+
+function render(name, report, open = results.childElementCount < 3) {
   const details = document.createElement('details');
   const summary = document.createElement('summary');
-  summary.textContent = name + ' · ' + report.encoding + ' · ' + report.cues + ' 条 · ' +
-    (report.errors || report.warnings ? report.errors + ' 错误 / ' + report.warnings + ' 提醒' : '未发现问题');
+  const label = report.encodingQualifier
+    ? text(report.encodingQualifier.key, report.encodingQualifier)
+    : report.encoding;
+  summary.textContent = [
+    name, label, text('cues', { count: report.cues }),
+    report.errors || report.warnings ? text('issueTotals', report) : text('clean')
+  ].join(' · ');
   details.append(summary);
   if (report.issues.length) {
     const list = document.createElement('ul');
     for (const issue of report.issues) {
       const row = document.createElement('li');
       row.className = 'issue-' + issue.severity;
-      row.textContent = (issue.severity === 'error' ? '错误' : '提醒') + ' · ' +
-        (issue.line ? '第 ' + issue.line + ' 行：' : '') + issue.message;
+      row.textContent = text(issue.severity) + ' · ' +
+        (issue.line ? text('line', issue) : '') + text(issue.messageKey, issue.values);
       list.append(row);
     }
     details.append(list);
-    details.open = results.childElementCount < 3;
+    details.open = open;
   }
   if (report.suppressed) {
     const note = document.createElement('p');
-    note.textContent = '为保持页面流畅，另有 ' + report.suppressed + ' 个问题未展开。';
+    note.textContent = text('suppressed', { count: report.suppressed });
     details.append(note);
   }
   results.append(details);
 }
 
+function renderLanguage() {
+  document.documentElement.lang = language;
+  document.title = text('title');
+  languageSelect.value = language;
+  for (const node of translatedNodes) node.textContent = text(node.dataset.i18n);
+  const open = Array.from(results.children, details => details.open);
+  results.replaceChildren();
+  reports.forEach(({ name, report }, index) => render(name, report, open[index]));
+  showStatus();
+}
+
+languageSelect.addEventListener('change', () => {
+  language = languageSelect.value;
+  if (url.protocol === 'https:' || url.protocol === 'http:') {
+    if (language === 'en') url.searchParams.delete('lang');
+    else url.searchParams.set('lang', language);
+    history.replaceState(null, '', url);
+  }
+  renderLanguage();
+});
+renderLanguage();
+
 async function run() {
   const id = ++revision;
   const selection = files;
   const choice = encoding.value;
-  const omitted = (skipped ? ' 已跳过 ' + skipped + ' 个非 SRT 文件。' : '') +
-    (excluded ? ' 另有 ' + excluded + ' 个 SRT 超出本批上限，未检查。' : '');
+  reports = [];
   results.replaceChildren();
   recheck.disabled = !selection.length;
-  if (!selection.length) { status.textContent = '未选择 SRT 文件。' + omitted; return; }
-  status.textContent = '正在本地检查 ' + selection.length + ' 个文件…';
+  if (!selection.length) { setStatus('noFiles'); return; }
+  setStatus('scanning', { count: selection.length });
   let totalErrors = 0, totalWarnings = 0, passed = 0;
   for (const file of selection) {
     let report;
     try {
-      if (file.size > SrtCheck.maxBytes) throw new Error('too-large');
-      report = SrtCheck.inspectBytes(new Uint8Array(await file.arrayBuffer()), choice);
-    } catch (error) {
-      report = { encoding: '未读取', cues: 0, errors: 1, warnings: 0, suppressed: 0, issues: [{
-        severity: 'error', line: 0, message: error.message === 'too-large' ? '文件超过 20 MiB；请拆分后重试。' : '无法读取文件；请重新选择。'
-      }] };
+      report = file.size > SrtCheck.maxBytes
+        ? unreadReport('tooLarge')
+        : SrtCheck.inspectBytes(new Uint8Array(await file.arrayBuffer()), choice);
+    } catch {
+      report = unreadReport('readFailure');
     }
     if (id !== revision) return;
+    reports.push({ name: file.name, report });
     render(file.name, report);
     totalErrors += report.errors;
     totalWarnings += report.warnings;
     passed += Number(!report.errors && !report.warnings);
   }
-  status.textContent = '已检查 ' + selection.length + ' 个文件；' + passed + ' 个未发现问题，' +
-    totalErrors + ' 个错误，' + totalWarnings + ' 条提醒。' + omitted;
+  setStatus('complete', { count: selection.length, passed, errors: totalErrors, warnings: totalWarnings });
+}
+
+function unreadReport(messageKey) {
+  return {
+    encodingQualifier: { key: 'notRead' }, cues: 0, errors: 1, warnings: 0, suppressed: 0,
+    issues: [{ severity: 'error', line: 0, messageKey }]
+  };
 }
 
 function useFiles(list) {
@@ -83,8 +137,8 @@ recheck.addEventListener('click', () => void run());
 sample.addEventListener('click', () => {
   encoding.value = 'auto';
   useFiles([
-    new File(['1\n00:00:00,000 --> 00:00:01,000\nおはようございます。\n\n2\n00:00:01,000 --> 00:00:02,000\nGood morning.\n'], '通过样例.srt'),
-    new File(['1\n00:00:00,000 --> 00:00:03,000\n这是非露骨示例。\n\n2\n00:00:02,000 --> 00:00:04,000\n<i> </i>\n\n3\n00:00:08,000 --> 00:00:07,000\n这里结束早于开始。\n'], '时间码问题样例.srt'),
-    new File([Uint8Array.of(0x81, 0xff, 0x81)], '编码问题样例.srt')
+    new File(['1\n00:00:00,000 --> 00:00:01,000\nおはようございます。\n\n2\n00:00:01,000 --> 00:00:02,000\nGood morning.\n'], 'valid-sample.srt'),
+    new File(['1\n00:00:00,000 --> 00:00:03,000\nOverlap example.\n\n2\n00:00:02,000 --> 00:00:04,000\n<i> </i>\n\n3\n00:00:08,000 --> 00:00:07,000\nThe end time is earlier than the start.\n'], 'timing-sample.srt'),
+    new File([Uint8Array.of(0x81, 0xff, 0x81)], 'encoding-sample.srt')
   ]);
 });

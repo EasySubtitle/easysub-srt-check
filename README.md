@@ -10,7 +10,7 @@ Check multiple SRT subtitle files before delivery. The checker runs entirely in 
 2. Select or drag in up to 100 `.srt` files, up to 20 MiB each.
 3. Review each file's encoding, cue count, and issues with line numbers.
 
-The interface is currently in Simplified Chinese. Click **试用演示样例** to try the sample files. To work offline, download this repository and open `index.html` in your browser. No installation is required.
+The interface defaults to English. Use **Language** to switch to Simplified Chinese, Japanese, or Korean. Click **Try sample files** to try the demo. To work offline, download this repository and open `index.html` in your browser. No installation is required.
 
 ## What it checks
 

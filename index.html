@@ -1,50 +1,62 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-  <title>EasySub SRT 本地检查器</title>
+  <title>EasySub SRT Checker</title>
   <link rel="stylesheet" href="style.css">
   <script src="srt-check.js" defer></script>
+  <script src="i18n.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
   <main>
     <header>
-      <p class="brand">EASYSUB / 字幕交付工具</p>
-      <h1>SRT 本地检查器</h1>
-      <p>一次检查多份 SRT：找出坏时间码、字幕重叠、空字幕和可能的编码问题。</p>
-      <p class="privacy">无需登录 · 不上传文件 · 不改动原文件</p>
+      <div class="header-controls">
+        <p class="brand">EASYSUB</p>
+        <label for="language">
+          <span data-i18n="language">Language</span>
+          <select id="language">
+            <option value="en" lang="en">English</option>
+            <option value="zh-CN" lang="zh-CN">简体中文</option>
+            <option value="ja" lang="ja">日本語</option>
+            <option value="ko" lang="ko">한국어</option>
+          </select>
+        </label>
+      </div>
+      <h1 data-i18n="heading">SRT Checker</h1>
+      <p data-i18n="intro">Check multiple SRT files for invalid timecodes, overlaps, empty cues, and encoding issues.</p>
+      <p class="privacy" data-i18n="privacy">Runs in your browser. No sign-in, uploads, or changes to your files.</p>
     </header>
     <section class="panel" aria-labelledby="select-title">
-      <h2 id="select-title">选择待检查的文件</h2>
+      <h2 id="select-title" data-i18n="selectTitle">Select files to check</h2>
       <div id="drop">
-        <label for="files">选择多个 .srt 文件，或拖到这里</label>
+        <label for="files" data-i18n="pick">Choose or drop .srt files</label>
         <input id="files" type="file" accept=".srt" multiple aria-describedby="limits">
-        <p class="hint" id="limits">每次最多 100 个文件，每个最大 20 MiB。</p>
+        <p class="hint" id="limits" data-i18n="limits">Up to 100 files at a time, 20 MiB per file.</p>
       </div>
       <div class="controls">
-        <label for="encoding">文件编码
+        <label for="encoding"><span data-i18n="encoding">File encoding</span>
           <select id="encoding">
-            <option value="auto">自动（UTF-8 / UTF-16）</option>
-            <option value="gb18030">GB18030（简体中文常用）</option>
-            <option value="big5">Big5（繁体中文常用）</option>
-            <option value="shift_jis">Shift_JIS（日语常用）</option>
+            <option value="auto" data-i18n="auto">Automatic (UTF-8 / UTF-16)</option>
+            <option value="gb18030" data-i18n="gb18030">GB18030 (Simplified Chinese)</option>
+            <option value="big5" data-i18n="big5">Big5 (Traditional Chinese)</option>
+            <option value="shift_jis" data-i18n="shiftJis">Shift_JIS (Japanese)</option>
             <option value="windows-1252">Windows-1252</option>
           </select>
         </label>
-        <button id="recheck" type="button" disabled>重新检查</button>
-        <button id="sample" type="button">试用演示样例</button>
+        <button id="recheck" type="button" disabled data-i18n="recheck">Recheck</button>
+        <button id="sample" type="button" data-i18n="sample">Try sample files</button>
       </div>
-      <p class="hint">带 BOM 的文件优先按 BOM 解码。旧编码不要靠猜；请选择已知的原编码重试。</p>
-      <noscript><p>此工具需要启用 JavaScript，文件仍只在本机处理。</p></noscript>
+      <p class="hint" data-i18n="encodingHint">A byte order mark (BOM) takes priority. If you know the original legacy encoding, select it and recheck.</p>
+      <noscript><p>This tool needs JavaScript to check files locally.</p></noscript>
     </section>
     <section aria-labelledby="result-title">
-      <h2 id="result-title">检查结果</h2>
-      <p id="status" role="status" aria-live="polite">等待选择文件。</p>
+      <h2 id="result-title" data-i18n="results">Results</h2>
+      <p id="status" role="status" aria-live="polite">Waiting for files.</p>
       <div id="results"></div>
-      <p class="hint">重叠作为提醒，因为部分字幕会故意叠放。结果只检查文件结构和时间码，不校对译文，也不判断字幕是否与视频对齐。</p>
+      <p class="hint" data-i18n="resultHint">Overlaps are warnings because they can be intentional. The checker inspects structure and timecodes. Translation quality and sync with audio or video require a separate review.</p>
     </section>
   </main>
 </body>
